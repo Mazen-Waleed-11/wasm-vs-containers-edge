@@ -1,87 +1,112 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box}body{margin:0;background:#fff;font-family:"Amazon Ember","Inter",Arial,sans-serif;color:#16191F}
-#c{position:relative;width:1600px;height:900px}
-.box{position:absolute;border-radius:6px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);padding:10px 12px;font-size:14px}
-.box .t{font-weight:700;font-size:15px;margin-bottom:3px}
-.box .s{font-size:12px;color:#545B64;line-height:1.4}
-.ic{display:inline-block;width:30px;height:30px;border-radius:5px;color:#fff;font-weight:800;font-size:12px;text-align:center;line-height:30px;margin-right:8px;vertical-align:middle}
-.hd{display:flex;align-items:center}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;font-family:"Amazon Ember","Inter",Arial,sans-serif;color:#16191F}
+#c{position:relative;width:1600px;height:1000px}
+.title{position:absolute;left:30px;top:14px;font-size:30px;font-weight:800;color:#232F3E}
+.rule{position:absolute;left:30px;top:62px;width:1540px;height:3px;background:#0F4C5C}
+.g{position:absolute}
+.g .lbl{position:absolute;top:6px;left:44px;font-size:15px}
+.g .tagi{position:absolute;top:0;left:0;width:34px;height:34px;color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.cloud{border:1.5px solid #232F3E}.cloud .tagi{background:#232F3E}
+.region{border:1.5px dashed #147EBA}.region .tagi{background:#147EBA}.region .lbl{color:#147EBA}
+.vpc{border:1.5px solid #248814}.vpc .tagi{background:#248814}.vpc .lbl{color:#248814}
+.az{border:1.5px dashed #147EBA}.az .lbl{left:0;width:100%;text-align:center;color:#147EBA}
+.pub{background:#E9F3E6}.pub .tagi{background:#248814}.pub .lbl{color:#248814}
+.sg{border:1.5px solid #DD344C}.sg .lbl{left:0;width:100%;text-align:center;color:#DD344C;top:4px}
+.svc{position:absolute;text-align:center;font-size:13.5px;line-height:1.25}
+.svc .ic{width:52px;height:52px;margin:0 auto 6px;border-radius:6px;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+.svc b{display:block;font-size:14px}
+.svc span{color:#545B64;font-size:12px}
 .comp{background:#ED7100}.stor{background:#7AA116}.mgmt{background:#E7157B}.sec{background:#DD344C}.net{background:#8C4FFF}.ext{background:#232F3E}
-.grp{position:absolute;border:2px solid;border-radius:4px}
-.glabel{position:absolute;top:-1px;left:-1px;color:#fff;font-size:13px;font-weight:700;padding:4px 10px;border-radius:3px 0 4px 0}
-.num{display:inline-block;width:22px;height:22px;border-radius:50%;background:#FF9900;color:#232F3E;font-weight:800;font-size:12px;text-align:center;line-height:22px}
-.lab{position:absolute;font-size:12px;color:#232F3E;background:#fff;padding:1px 4px;display:flex;align-items:center;gap:5px}
-.title{position:absolute;left:30px;top:16px;font-size:24px;font-weight:800;color:#232F3E}
-.title span{color:#FF9900}
-.subt{position:absolute;left:30px;top:50px;font-size:14px;color:#545B64}
-.mini{display:inline-block;font-size:11px;padding:2px 6px;border-radius:3px;margin:3px 3px 0 0;font-weight:600}
-.mc{background:#E3EEFB;color:#0E3D7E}.mw{background:#FFF1DE;color:#8A4B00}.mn{background:#EEE;color:#444}
+.ec2{position:absolute;background:#fff;border:1px solid #F5B47A;border-radius:6px;padding:10px 12px;font-size:12.5px;line-height:1.35}
+.ec2 .hd{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.ec2 .ic{width:40px;height:40px;border-radius:5px;background:#ED7100;color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex:none}
+.ec2 b{font-size:14px}
+.chip{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:3px;margin:2px 2px 0 0;font-weight:600}
+.cc{background:#E3EEFB;color:#0E3D7E}.cw{background:#FFF1DE;color:#8A4B00}.cn{background:#EEE;color:#444}
+table.rt{position:absolute;border-collapse:collapse;font-size:14px}
+table.rt caption{font-size:16px;padding-bottom:6px;color:#232F3E}
+table.rt th{background:#2DB5A5;color:#16191F;text-align:left;padding:7px 12px}
+table.rt td{padding:7px 12px;border-bottom:1px solid #E9EBED;background:#F7F7F7}
+.num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#FF9900;color:#232F3E;font-weight:800;font-size:12px;align-items:center;justify-content:center}
+.lab{position:absolute;font-size:12px;color:#232F3E;background:#fff;padding:1px 4px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.foot{position:absolute;left:30px;bottom:12px;font-size:12px;color:#545B64}
 </style></head><body><div id="c">
-<div class="title">Cloud architecture <span>—</span> WebAssembly vs. Containers at the Edge</div>
-<div class="subt">AWS Free plan · Region eu-central-1 (Frankfurt) · numbered arrows = data flow</div>
+<div class="title">WVC: Cloud architecture on AWS</div><div class="rule"></div>
 
-<!-- AWS cloud group -->
-<div class="grp" style="left:250px;top:90px;width:1320px;height:780px;border-color:#232F3E"><div class="glabel" style="background:#232F3E">AWS Cloud · Region eu-central-1</div></div>
+<!-- outside actors -->
+<div class="svc" style="left:20px;top:170px;width:120px"><div class="ic ext">TEAM</div><b>Team (4)</b><span>browser console, no SSH keys</span></div>
+<div class="svc" style="left:20px;top:420px;width:120px"><div class="ic ext">GIT</div><b>GitHub repo</b><span>code cloned at launch</span></div>
+<div class="svc" style="left:20px;top:770px;width:120px"><div class="ic ext">WEB</div><b>Viewers</b><span>live dashboard</span></div>
+
+<!-- AWS cloud -->
+<div class="g cloud" style="left:165px;top:90px;width:1405px;height:870px"><div class="tagi">AWS</div><div class="lbl" style="font-size:17px">AWS Cloud</div></div>
+<!-- global services -->
+<div class="svc" style="left:1430px;top:150px;width:120px"><div class="ic sec">IAM</div><b>IAM</b><span>EC2 + Lambda roles, least privilege</span></div>
+<div class="svc" style="left:1430px;top:330px;width:120px"><div class="ic mgmt">$</div><b>AWS Budgets</b><span>zero-spend alert</span></div>
+
+<!-- region -->
+<div class="g region" style="left:190px;top:135px;width:1220px;height:805px"><div class="tagi">⚑</div><div class="lbl">Region: eu-north-1 (Stockholm)</div></div>
+
 <!-- VPC -->
-<div class="grp" style="left:280px;top:140px;width:520px;height:560px;border-color:#8C4FFF"><div class="glabel" style="background:#8C4FFF">Default VPC · public subnet · SG: no inbound ports</div></div>
+<div class="g vpc" style="left:215px;top:200px;width:640px;height:695px"><div class="tagi">VPC</div><div class="lbl">Default VPC: 172.31.0.0/16</div></div>
+<!-- IGW on VPC border -->
+<div class="svc" style="left:640px;top:176px;width:120px;background:#fff;padding:2px"><div class="ic net" style="width:44px;height:44px;margin-bottom:2px">IGW</div><b>Internet gateway</b></div>
+<!-- AZ -->
+<div class="g az" style="left:245px;top:280px;width:585px;height:595px"><div class="lbl">Availability Zone: eu-north-1a</div></div>
+<!-- public subnet -->
+<div class="g pub" style="left:265px;top:315px;width:545px;height:545px"><div class="tagi">🔓</div><div class="lbl">Public subnet (default)</div></div>
+<!-- security group -->
+<div class="g sg" style="left:285px;top:365px;width:505px;height:485px"><div class="lbl">Security group wvc-sg · no inbound rules</div></div>
 
-<!-- external -->
-<div class="box" style="left:24px;top:200px;width:200px"><div class="hd"><span class="ic ext">TM</span><div class="t">Team (4 members)</div></div><div class="s">AWS Console + Session Manager in the browser · IAM users with MFA · no SSH keys</div></div>
-<div class="box" style="left:24px;top:420px;width:200px"><div class="hd"><span class="ic ext">GH</span><div class="t">GitHub repo</div></div><div class="s">functions, harness, Lambda, analysis, dashboard code</div></div>
-<div class="box" style="left:24px;top:770px;width:200px"><div class="hd"><span class="ic ext">WEB</span><div class="t">Viewers</div></div><div class="s">supervisor / audience open the live dashboard URL</div></div>
+<div class="ec2" style="left:305px;top:400px;width:465px;height:205px">
+ <div class="hd"><div class="ic">EC2</div><div><b>Edge node · t3.small</b><br><span style="color:#545B64">2 vCPU · 2 GiB · burstable (Unlimited) · Amazon Linux 2023</span></div></div>
+ One fresh sandbox per invocation, 7 SeBS / FunctionBench functions:<br>
+ <span class="chip cn">native</span><span class="chip cc">Docker slim (baseline)</span><span class="chip cc">Docker scratch</span><br>
+ <span class="chip cw">Wasmtime JIT</span><span class="chip cw">Wasmtime AOT (proposed)</span><span class="chip cw">WasmEdge AOT</span>
+ <div style="margin-top:6px;color:#545B64">SSM agent · bench.py · role wvc-ec2-role</div></div>
+<div class="ec2" style="left:305px;top:625px;width:465px;height:205px">
+ <div class="hd"><div class="ic">EC2</div><div><b>Cloud node · c7i-flex.large</b><br><span style="color:#545B64">2 vCPU · 4 GiB · Amazon Linux 2023</span></div></div>
+ Identical harness and the same .wasm modules:<br>
+ <span class="chip cn">native</span><span class="chip cc">Docker slim (baseline)</span><span class="chip cc">Docker scratch</span><br>
+ <span class="chip cw">Wasmtime JIT</span><span class="chip cw">Wasmtime AOT (proposed)</span><span class="chip cw">WasmEdge AOT</span>
+ <div style="margin-top:6px;color:#545B64">SSM agent · bench.py · role wvc-ec2-role</div></div>
 
-<!-- EC2 nodes -->
-<div class="box" style="left:310px;top:190px;width:460px;height:200px"><div class="hd"><span class="ic comp">EC2</span><div><div class="t">Cloud node · EC2 t3.small (x86_64)</div><div class="s">2 vCPU · 2 GiB · Amazon Linux 2023 · gp3 20 GiB</div></div></div>
-<div class="s" style="margin-top:8px">bench.py launches a fresh sandbox per invocation:</div>
-<span class="mini mn">native</span><span class="mini mc">Docker slim (baseline)</span><span class="mini mc">Docker scratch</span><br>
-<span class="mini mw">Wasmtime JIT</span><span class="mini mw">Wasmtime AOT (proposed)</span><span class="mini mw">WasmEdge AOT</span>
-<div class="s" style="margin-top:8px">7 SeBS / FunctionBench functions · same Rust source</div></div>
-<div class="box" style="left:310px;top:445px;width:460px;height:200px"><div class="hd"><span class="ic comp">EC2</span><div><div class="t">Edge node · EC2 t4g.small (ARM64 Graviton2)</div><div class="s">2 vCPU · 2 GiB · Amazon Linux 2023 · simulates an ARM edge device</div></div></div>
-<div class="s" style="margin-top:8px">identical harness, same portable .wasm files:</div>
-<span class="mini mn">native</span><span class="mini mc">Docker slim (baseline)</span><span class="mini mc">Docker scratch</span><br>
-<span class="mini mw">Wasmtime JIT</span><span class="mini mw">Wasmtime AOT (proposed)</span><span class="mini mw">WasmEdge AOT</span>
-<div class="s" style="margin-top:8px">Docker images rebuilt for arm64 · .cwasm compiled per CPU</div></div>
+<!-- regional services -->
+<div class="svc" style="left:905px;top:190px;width:150px"><div class="ic mgmt">SSM</div><b>Systems Manager</b><span>Session Manager shells</span></div>
+<div class="svc" style="left:905px;top:440px;width:150px"><div class="ic stor">S3</div><b>S3 wvc-data-244737</b><span>dataset/ · artifacts/<br>raw/ · processed/ (private, SSE-S3)</span></div>
+<div class="svc" style="left:1150px;top:440px;width:180px"><div class="ic comp">λ</div><b>Lambda wvc-processor</b><span>Python 3.12 · clean + statistics</span></div>
+<div class="svc" style="left:1165px;top:690px;width:150px"><div class="ic stor">S3</div><b>S3 wvc-dash-244737</b><span>static website dashboard</span></div>
+<div class="svc" style="left:905px;top:690px;width:150px"><div class="ic mgmt">CW</div><b>CloudWatch</b><span>Lambda logs · EC2 metrics</span></div>
 
-<!-- S3 data -->
-<div class="box" style="left:880px;top:190px;width:300px;height:200px"><div class="hd"><span class="ic stor">S3</span><div class="t">S3 · wvc-data-&lt;id&gt;</div></div>
-<div class="s" style="margin-top:6px;font-family:monospace;font-size:12.5px;line-height:1.7">dataset/inputs/ &nbsp;image, json, text<br>artifacts/&lt;node&gt;/ &nbsp;wasm, cwasm, bin<br>raw/&lt;node&gt;/*.csv &nbsp;benchmarks<br>processed/ &nbsp;summary.json, derived.csv</div>
-<div class="s" style="margin-top:4px">private · SSE-S3 encryption · Block Public Access ON</div></div>
-<!-- Lambda -->
-<div class="box" style="left:1250px;top:190px;width:290px;height:200px"><div class="hd"><span class="ic comp">λ</span><div class="t">AWS Lambda · wvc-processor</div></div>
-<div class="s" style="margin-top:6px">Python 3.12 · 256 MB · 60 s<br>trigger: S3 ObjectCreated raw/*.csv<br>clean → drop failures → split first-cold → 1.5×IQR outliers → median / p95 / 95 % CI → speed-ups, overheads, break-even</div></div>
-<!-- dashboard bucket -->
-<div class="box" style="left:1250px;top:470px;width:290px;height:150px"><div class="hd"><span class="ic stor">S3</span><div class="t">S3 · wvc-dash-&lt;id&gt;</div></div>
-<div class="s" style="margin-top:6px">Static website hosting<br>index.html + Chart.js + summary.json<br>public read (dashboard only)</div></div>
-<!-- CloudWatch -->
-<div class="box" style="left:880px;top:470px;width:300px;height:150px"><div class="hd"><span class="ic mgmt">CW</span><div class="t">Amazon CloudWatch</div></div>
-<div class="s" style="margin-top:6px">Lambda logs (WVC-PROCESSED lines)<br>EC2 CPU / network metrics<br>evidence screenshots for the appendix</div></div>
-<!-- bottom row: IAM, SSM, Budgets -->
-<div class="box" style="left:310px;top:740px;width:240px"><div class="hd"><span class="ic sec">IAM</span><div class="t">AWS IAM</div></div><div class="s">EC2 role: SSM core + S3 bucket only · Lambda role · team group</div></div>
-<div class="box" style="left:580px;top:740px;width:250px"><div class="hd"><span class="ic mgmt">SSM</span><div class="t">Systems Manager</div></div><div class="s">Session Manager shells · Run Command history</div></div>
-<div class="box" style="left:860px;top:740px;width:250px"><div class="hd"><span class="ic mgmt">$</span><div class="t">AWS Budgets</div></div><div class="s">zero-spend alert · Free plan, $0 billed</div></div>
+<!-- route table -->
+<table class="rt" style="left:1120px;top:175px;width:270px"><caption>Public route table</caption>
+<tr><th>Destination</th><th>Target</th></tr>
+<tr><td>172.31.0.0/16</td><td>local</td></tr>
+<tr><td>0.0.0.0/0</td><td>Internet gateway</td></tr></table>
 
-<svg width="1600" height="900" style="position:absolute;left:0;top:0;pointer-events:none">
- <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker>
- <marker id="o" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#FF9900"/></marker></defs>
+<svg width="1600" height="1000" style="position:absolute;left:0;top:0;pointer-events:none">
+ <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker></defs>
  <g stroke="#232F3E" stroke-width="2" fill="none" marker-end="url(#a)">
-  <path d="M226 250 H306"/>                      <!-- team -> ec2 (ssm) -->
-  <path d="M226 460 Q270 460 270 420 Q270 300 306 300"/><!-- github -> cloud node -->
-  <path d="M226 470 Q270 470 270 520 Q270 552 306 552"/><!-- github -> edge -->
-  <path d="M772 300 H876"/>                      <!-- cloud -> s3 -->
-  <path d="M772 552 Q830 552 830 380 H876"/>        <!-- edge -> s3 -->
-  <path d="M1182 300 H1246"/>                    <!-- s3 -> lambda -->
-  <path d="M1395 392 V466"/>                     <!-- lambda -> dash -->
-  <path d="M1250 360 Q1215 360 1215 340 H1184"/>    <!-- lambda -> processed (back) -->
-  <path d="M1300 392 Q1300 450 1184 520"/>          <!-- lambda -> cloudwatch -->
-  <path d="M1395 622 V715 H124 V764"/>             <!-- dash -> viewers -->
+  <path d="M140 200 Q160 112 360 112 H980 V182"/>
+  <path d="M935 292 Q900 420 778 455"/>
+  <path d="M140 450 Q220 450 300 480"/>
+  <path d="M140 465 Q220 470 300 700"/>
+  <path d="M775 530 H880 V466 H948"/>
+  <path d="M775 760 H880 V466" marker-end="none"/>
+  <path d="M1010 466 H1205"/>
+  <path d="M1240 560 V685"/>
+  <path d="M1200 540 Q1100 620 1015 690"/>
+  <path d="M1240 800 V922 H80 V868"/>
  </g>
 </svg>
-<div class="lab" style="left:236px;top:226px"><span class="num">1</span>SSM session</div>
-<div class="lab" style="left:236px;top:500px"><span class="num">2</span>git clone</div>
-<div class="lab" style="left:784px;top:276px"><span class="num">3</span>raw CSV</div>
-<div class="lab" style="left:1186px;top:276px"><span class="num">4</span>event</div>
-<div class="lab" style="left:1400px;top:418px"><span class="num">5</span>summary.json</div>
-<div class="lab" style="left:1238px;top:436px">logs</div>
-<div class="lab" style="left:620px;top:704px"><span class="num">6</span>HTTPS (S3 website endpoint)</div>
+<div class="lab" style="left:520px;top:101px"><span class="num">1</span>Session Manager (HTTPS)</div>
+<div class="lab" style="left:150px;top:500px"><span class="num">2</span>git clone</div>
+<div class="lab" style="left:845px;top:640px"><span class="num">3</span>raw CSV</div>
+<div class="lab" style="left:1075px;top:445px"><span class="num">4</span>event</div>
+<div class="lab" style="left:1248px;top:610px"><span class="num">5</span>summary.json</div>
+<div class="lab" style="left:1065px;top:615px">logs</div>
+<div class="lab" style="left:560px;top:911px"><span class="num">6</span>HTTP (S3 website endpoint)</div>
+<div class="foot">Every service runs on the AWS Free plan in eu-north-1. Instances reach S3 and Systems Manager over HTTPS through the internet gateway, and no inbound port is open.</div>
 </div></body></html>

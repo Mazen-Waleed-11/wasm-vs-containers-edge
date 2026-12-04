@@ -4,7 +4,7 @@
 #  User data" when launching each instance (Amazon Linux 2023).
 #  Edit the 3 variables below first. Progress log: /var/log/wvc-bootstrap.log
 # =====================================================================
-WVC_NODE="CHANGE-ME"          # cloud-x86-t3.small   or   edge-arm64-t4g.small  (keep exactly these names)
+WVC_NODE="CHANGE-ME"          # edge-x86-t3.small   or   cloud-x86-c7i-flex.large  (keep exactly these names)
 WVC_BUCKET="CHANGE-ME"        # e.g. wvc-data-244737
 REPO_URL="CHANGE-ME"          # e.g. https://github.com/<user>/wasm-vs-containers-edge.git
 # ---------------------------------------------------------------------

@@ -31,7 +31,7 @@ LABEL = {"native": "Native (reference)", "docker-slim": "Docker slim (baseline)"
 HATCH = {"docker-slim": "", "docker-scratch": "//", "native": "..", "wasmtime-jit": "\\\\", "wasmtime-aot": "",
          "wasmedge-aot": "xx", "wasmedge-interp": "--"}
 # On-demand Linux prices (USD/hour). VERIFY for your region on https://aws.amazon.com/ec2/pricing/on-demand/
-PRICE_PER_HOUR = {"t3.small": 0.024, "t4g.small": 0.0192}
+PRICE_PER_HOUR = {"t3.small": 0.0216, "c7i-flex.large": 0.0907}  # eu-north-1, Linux on-demand
 
 plt.rcParams.update({
     "font.family": ["Amazon Ember", "Inter", "Arial", "DejaVu Sans"], "font.size": 9,

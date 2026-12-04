@@ -5,15 +5,15 @@ Team: Mazen Waleed (244737) · Omar Ahmed Madani (238639) · Yahia Hamed (247993
 
 We run the **same seven serverless functions** (ported from SeBS and FunctionBench) as
 **native binaries**, **Docker containers** (baseline) and **WebAssembly modules** on Wasmtime and
-WasmEdge (proposed), on two AWS EC2 nodes — an x86 "cloud" node and an ARM Graviton "edge" node —
+WasmEdge (proposed), on two AWS EC2 nodes — a constrained "edge" node (t3.small, 2 GiB) and a larger "cloud" node (c7i-flex.large) —
 and measure **cold start, memory, throughput, isolation overhead and artifact size**. Results flow
 EC2 → S3 → Lambda → a live dashboard, and a break-even model turns them into a decision guide.
 
-## Architecture (all inside the AWS Free plan, region eu-central-1)
+## Architecture (all inside the AWS Free plan, region eu-north-1 Stockholm)
 
 ```
- EC2 t3.small  (cloud-x86)  ─┐  bench.py ──CSV──►  S3  wvc-data-<id>/raw/   ──event──►  Lambda wvc-processor
- EC2 t4g.small (edge-arm64) ─┘   (Systems Manager                                         │ preprocess + aggregate
+ EC2 t3.small        (edge)  ─┐  bench.py ──CSV──►  S3  wvc-data-<id>/raw/   ──event──►  Lambda wvc-processor
+ EC2 c7i-flex.large (cloud) ─┘   (Systems Manager                                         │ preprocess + aggregate
                                   Session Manager,                                         ▼
                                   no SSH)                 S3 wvc-data-<id>/processed/  +  S3 wvc-dash-<id> (static website)
                                                                                           └► dashboard/index.html
@@ -109,5 +109,6 @@ exit_code, checksum, note`
 
 Seeds: workload generator 2026 / per-function fixed seeds; harness shuffle seed 2026 (`--seed`).
 30 repetitions per (mode, function) for cold start (first one reported separately as `first_cold`),
-10 for isolation, 40 invocations per concurrency level for throughput. Tool versions are recorded by
+10 for isolation, 40 invocations per concurrency level for throughput. Node names (must match exactly): `edge-x86-t3.small` and `cloud-x86-c7i-flex.large`.
+Tool versions are recorded by
 `bench.py --experiments sysinfo` and uploaded with the dataset.
