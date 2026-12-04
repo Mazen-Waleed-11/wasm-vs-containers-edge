@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WVC — WebAssembly vs Containers at the Edge</title>
+<script src="chart.umd.min.js"></script>
+<style>
+  :root{--squid:#232F3E;--squid2:#161E2D;--orange:#FF9900;--ink:#16191F;--ink2:#545B64;--line:#E9EBED;--bg:#F2F3F3;--card:#fff;
+        --blue:#257DE0;--good:#1D8102}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Amazon Ember","Inter","Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--squid);color:#fff;padding:18px 32px 0}
+  .brand{display:flex;align-items:center;gap:14px}
+  .logo{font-weight:800;font-size:20px;letter-spacing:.3px}
+  .logo span{color:var(--orange)}
+  .tag{font-size:12px;color:#AAB7B8;border:1px solid #414D5C;border-radius:20px;padding:3px 10px}
+  h1{font-size:26px;margin:14px 0 4px;font-weight:700}
+  .sub{color:#D1D5DB;font-size:14px;margin-bottom:14px}
+  .tabs{display:flex;gap:4px}
+  .tab{background:transparent;border:0;color:#D1D5DB;padding:10px 16px;font:inherit;font-size:14px;cursor:pointer;border-bottom:3px solid transparent}
+  .tab.on{color:#fff;border-bottom-color:var(--orange);font-weight:700}
+  main{padding:24px 32px 40px;max-width:1280px;margin:0 auto}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+  .kpi{background:var(--card);border-radius:8px;padding:16px 18px;border-top:3px solid var(--orange);box-shadow:0 1px 2px rgba(0,28,36,.15)}
+  .kpi .l{font-size:12px;color:var(--ink2);text-transform:uppercase;letter-spacing:.6px}
+  .kpi .v{font-size:32px;font-weight:700;margin:6px 0 2px;color:var(--squid)}
+  .kpi .d{font-size:12px;color:var(--ink2)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--card);border-radius:8px;padding:16px 18px;box-shadow:0 1px 2px rgba(0,28,36,.15)}
+  .card h2{font-size:15px;margin:0 0 2px;color:var(--squid)}
+  .card p{font-size:12px;color:var(--ink2);margin:0 0 10px}
+  .chart{position:relative;height:280px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;background:#FAFAFA;color:var(--ink2);font-weight:600;padding:8px;border-bottom:2px solid var(--line)}
+  td{padding:8px;border-bottom:1px solid var(--line)}
+  .pill{display:inline-block;white-space:nowrap;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700}
+  .pill.w{background:#FFF1DE;color:#8A4B00}.pill.c{background:#E3EEFB;color:#0E3D7E}
+  .full{grid-column:1/-1}
+  .status{display:flex;gap:24px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+  .status b{color:var(--ink)}
+  .empty{background:#fff;border-left:4px solid var(--orange);padding:20px;border-radius:6px}
+  code{background:#F2F3F3;padding:1px 5px;border-radius:4px}
+  footer{color:var(--ink2);font-size:12px;text-align:center;padding:10px 0 30px}
+  @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}main,header{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">WVC<span>.</span></div><div class="tag">CS489 Cloud Computing · MSA University · Phase 2</div><div class="tag" id="updated">loading…</div></div>
+  <h1>WebAssembly vs. Containers for Serverless Functions at the Edge</h1>
+  <div class="sub">Live results from Amazon EC2 benchmark nodes → Amazon S3 → AWS Lambda processor → this page (S3 static website)</div>
+  <div class="tabs" id="tabs"></div>
+</header>
+<main id="main"></main>
+<footer>Every number on this page is computed by the Lambda processor from raw benchmark CSVs in S3 · baseline = Docker (Debian slim) · proposed = Wasmtime AOT</footer>
+
+<script>
+const MODES=["native","docker-slim","docker-scratch","wasmtime-jit","wasmtime-aot","wasmedge-aot","wasmedge-interp"];
+const COLOR={"native":"#8A929C","docker-slim":"#257DE0","wasmtime-aot":"#F47230","docker-scratch":"#00B894","wasmtime-jit":"#F2A600","wasmedge-aot":"#EE7FAC","wasmedge-interp":"#008A17"};
+const LABEL={"native":"Native (reference)","docker-slim":"Docker slim (baseline)","docker-scratch":"Docker scratch","wasmtime-jit":"Wasmtime JIT","wasmtime-aot":"Wasmtime AOT (proposed)","wasmedge-aot":"WasmEdge AOT","wasmedge-interp":"WasmEdge interpreter"};
+const FNS=["dynamic_html","float_operation","pagerank","matmul","thumbnailer","json_serdes","compression"];
+Chart.defaults.font.family='"Amazon Ember","Inter","Helvetica Neue",Arial,sans-serif';Chart.defaults.color="#545B64";
+let S=null,node=null,charts=[];
+const f=(v,p=1)=>v==null||!isFinite(v)?"–":Number(v).toLocaleString(undefined,{maximumFractionDigits:p,minimumFractionDigits:p});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+fetch("summary.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{S=j;init()}).catch(()=>{
+  document.getElementById("updated").textContent="no data yet";
+  document.getElementById("main").innerHTML=`<div class="empty"><h2>Waiting for the first results</h2>
+  <p>Run a benchmark on an EC2 node with <code>--upload</code>. The S3 upload triggers the Lambda processor, which writes <code>summary.json</code> here.</p></div>`;});
+
+function init(){
+  document.getElementById("updated").textContent="updated "+S.generated_at;
+  const nodes=[...new Set(S.derived.map(d=>d.node))].sort();node=nodes[0];
+  if(!nodes.length){document.getElementById("main").innerHTML=`<div class="empty"><h2>Pipeline is live — waiting for benchmark data</h2><p>Lambda processed ${S.source_files.length} file(s) at ${esc(S.generated_at)}, but no cold-start results yet.</p></div>`;return;}
+  document.getElementById("tabs").innerHTML=nodes.map(n=>`<button class="tab" data-n="${esc(n)}">${esc(n)}</button>`).join("");
+  document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{node=b.dataset.n;render()});render();}
+
+function render(){
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.n===node));
+  charts.forEach(c=>c.destroy());charts=[];
+  const D=S.derived.filter(d=>d.node===node), H=(S.headline[node]||{})["wasmtime-aot"]||{}, G=S.decision_guide.filter(g=>g.node===node);
+  const be=G.map(g=>g.break_even_exec_ms).filter(x=>x!=null).sort((a,b)=>a-b);
+  const fns=FNS.filter(x=>D.some(d=>d.fn===x)), modes=MODES.filter(m=>D.some(d=>d.mode===m));
+  const wins=G.filter(g=>g.today_winner!=="docker-slim").length;
+  document.getElementById("main").innerHTML=`
+  <div class="kpis">
+    <div class="kpi"><div class="l">Cold-start speed-up</div><div class="v">${f(H.startup_speedup_geomean)}×</div><div class="d">Wasmtime AOT vs Docker slim (geo-mean)</div></div>
+    <div class="kpi"><div class="l">Memory vs baseline</div><div class="v">${H.memory_reduction_pct_mean==null?"–":(H.memory_reduction_pct_mean>=0?"−":"+")+f(Math.abs(H.memory_reduction_pct_mean),0)+"%"}</div><div class="d">peak memory per invocation</div></div>
+    <div class="kpi"><div class="l">Execution overhead</div><div class="v">${H.exec_overhead_pct_median==null?"–":f(H.exec_overhead_pct_median,0)+"%"}</div><div class="d">Wasmtime AOT vs native (median)</div></div>
+    <div class="kpi"><div class="l">Wasm wins today</div><div class="v">${wins}/${G.length}</div><div class="d">break-even median ${be.length?f(be[Math.floor(be.length/2)],0)+" ms":"∞"}</div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Cold-start overhead</h2><p>median start-up per invocation (ms, log scale) — lower is better</p><div class="chart"><canvas id="c1"></canvas></div></div>
+    <div class="card"><h2>Memory footprint</h2><p>median peak memory of one sandbox (MB) — lower is better</p><div class="chart"><canvas id="c2"></canvas></div></div>
+    <div class="card"><h2>Throughput vs concurrency</h2><p>invocations per second, scale-from-zero — higher is better</p><div class="chart"><canvas id="c3"></canvas></div></div>
+    <div class="card"><h2>Isolation overhead</h2><p>execution slowdown vs native (%) — lower is better</p><div class="chart"><canvas id="c4"></canvas></div></div>
+    <div class="card full"><h2>Decision guide — when is each technology the better choice?</h2>
+      <p>Break-even = function duration where the container's slower start is paid back by its faster execution: t* = (S<sub>c</sub> − S<sub>w</sub>) / (r − 1)</p>
+      <table><thead><tr><th>Function</th><th>Best Wasm</th><th>Container start (ms)</th><th>Wasm start (ms)</th><th>Exec ratio</th><th>Break-even (ms)</th><th>Winner today</th><th>Recommendation</th></tr></thead><tbody>
+      ${G.map(g=>`<tr><td>${esc(g.fn)}</td><td>${esc(g.best_wasm)}</td><td>${f(g.container_startup_ms)}</td><td>${f(g.wasm_startup_ms)}</td><td>${f(g.exec_ratio_wasm_over_container,2)}</td><td>${g.break_even_exec_ms==null?"∞":f(g.break_even_exec_ms,0)}</td><td><span class="pill ${g.today_winner==="docker-slim"?"c":"w"}">${esc(g.today_winner)}</span></td><td>${esc(g.recommendation)}</td></tr>`).join("")}
+      </tbody></table></div>
+    ${S.live_demo?`<div class="card full" style="border-left:4px solid var(--orange)"><h2>Latest live run · ${esc(S.live_demo.finished)}</h2><p>executed on EC2 during the presentation — shown separately, not mixed into the dataset</p>
+      <table><thead><tr><th>Node</th><th>Function</th><th>Mode</th><th>Invocations</th><th>Median start-up (ms)</th><th>Median end-to-end (ms)</th></tr></thead><tbody>
+      ${S.live_demo.rows.map(r=>`<tr><td>${esc(r.node)}</td><td>${esc(r.fn)}</td><td><span class="pill ${r.mode.startsWith("docker")?"c":"w"}">${esc(r.mode)}</span></td><td>${r.n}</td><td>${f(r.startup_ms)}</td><td>${f(r.e2e_ms)}</td></tr>`).join("")}</tbody></table></div>`:""}
+    <div class="card full"><h2>Pipeline status</h2><div class="status">
+      <div>raw files <b>${S.source_files?S.source_files.length:"–"}</b></div><div>rows <b>${S.preprocessing.rows_in}</b></div>
+      <div>failed invocations removed <b>${S.preprocessing.failed_invocations}</b></div><div>outliers removed (1.5×IQR) <b>${S.preprocessing.outliers_removed}</b></div>
+      <div>last trigger <b>${esc(S.trigger||"–")}</b></div></div></div>
+  </div>`;
+  const val=(m,fn,k)=>{const d=D.find(x=>x.mode===m&&x.fn===fn);return d&&d[k]!=null?d[k]:null};
+  const bar=(id,ms,k,log,ylab)=>charts.push(new Chart(document.getElementById(id),{type:"bar",
+    data:{labels:fns.map(x=>x.replace("_"," ")),datasets:ms.map(m=>({label:LABEL[m],data:fns.map(fn=>val(m,fn,k)),backgroundColor:COLOR[m],borderRadius:4,borderSkipped:"bottom"}))},
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{position:"bottom",labels:{boxWidth:10,font:{size:10}}},
+      tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${f(c.raw,2)}`}}},scales:{y:{type:log?"logarithmic":"linear",title:{display:true,text:ylab},grid:{color:"#E9EBED"}},x:{grid:{display:false}}}}}));
+  bar("c1",modes.filter(m=>m!=="native"),"startup_ms",true,"ms");
+  bar("c2",modes,"footprint_mb",false,"MB");
+  bar("c4",modes.filter(m=>m!=="native"),"sandbox_exec_overhead_pct",true,"%");
+  const T=S.throughput.filter(t=>t.node===node), tfn=T.some(t=>t.fn==="thumbnailer")?"thumbnailer":(T[0]||{}).fn;
+  const cs=[...new Set(T.map(t=>t.concurrency))].sort((a,b)=>a-b);
+  charts.push(new Chart(document.getElementById("c3"),{type:"line",
+    data:{labels:cs,datasets:MODES.filter(m=>T.some(t=>t.mode===m)).map(m=>({label:LABEL[m],borderColor:COLOR[m],backgroundColor:COLOR[m],borderWidth:2,pointRadius:4,
+      data:cs.map(c=>{const t=T.find(x=>x.mode===m&&x.fn===tfn&&x.concurrency===c);return t?t.rps:null})}))},
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{legend:{position:"bottom",labels:{boxWidth:10,font:{size:10}}},
+      title:{display:true,text:"function: "+tfn,align:"start",font:{size:11,weight:"normal"}}},
+      scales:{x:{title:{display:true,text:"concurrent invocations"},grid:{display:false}},y:{title:{display:true,text:"invocations / s"},grid:{color:"#E9EBED"}}}}}));
+}
+</script>
+</body>
+</html>

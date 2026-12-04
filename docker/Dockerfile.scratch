@@ -1,0 +1,13 @@
+# OPTIMISED container image: static musl binary in an empty (scratch) image.
+# This is the strongest fair container baseline (cf. Kakati & Brorsson, CLOSER 2025).
+#   docker build -f docker/Dockerfile.scratch --build-arg FN=matmul -t wvc/matmul:scratch .
+FROM rust:1-alpine AS build
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY functions/ .
+RUN cargo build --release
+
+FROM scratch
+ARG FN
+COPY --from=build /src/target/release/${FN} /fn
+ENTRYPOINT ["/fn"]

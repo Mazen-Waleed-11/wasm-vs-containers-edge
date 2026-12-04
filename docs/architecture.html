@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#fff;font-family:"Amazon Ember","Inter",Arial,sans-serif;color:#16191F}
+#c{position:relative;width:1600px;height:900px}
+.box{position:absolute;border-radius:6px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);padding:10px 12px;font-size:14px}
+.box .t{font-weight:700;font-size:15px;margin-bottom:3px}
+.box .s{font-size:12px;color:#545B64;line-height:1.4}
+.ic{display:inline-block;width:30px;height:30px;border-radius:5px;color:#fff;font-weight:800;font-size:12px;text-align:center;line-height:30px;margin-right:8px;vertical-align:middle}
+.hd{display:flex;align-items:center}
+.comp{background:#ED7100}.stor{background:#7AA116}.mgmt{background:#E7157B}.sec{background:#DD344C}.net{background:#8C4FFF}.ext{background:#232F3E}
+.grp{position:absolute;border:2px solid;border-radius:4px}
+.glabel{position:absolute;top:-1px;left:-1px;color:#fff;font-size:13px;font-weight:700;padding:4px 10px;border-radius:3px 0 4px 0}
+.num{display:inline-block;width:22px;height:22px;border-radius:50%;background:#FF9900;color:#232F3E;font-weight:800;font-size:12px;text-align:center;line-height:22px}
+.lab{position:absolute;font-size:12px;color:#232F3E;background:#fff;padding:1px 4px;display:flex;align-items:center;gap:5px}
+.title{position:absolute;left:30px;top:16px;font-size:24px;font-weight:800;color:#232F3E}
+.title span{color:#FF9900}
+.subt{position:absolute;left:30px;top:50px;font-size:14px;color:#545B64}
+.mini{display:inline-block;font-size:11px;padding:2px 6px;border-radius:3px;margin:3px 3px 0 0;font-weight:600}
+.mc{background:#E3EEFB;color:#0E3D7E}.mw{background:#FFF1DE;color:#8A4B00}.mn{background:#EEE;color:#444}
+</style></head><body><div id="c">
+<div class="title">Cloud architecture <span>—</span> WebAssembly vs. Containers at the Edge</div>
+<div class="subt">AWS Free plan · Region eu-central-1 (Frankfurt) · numbered arrows = data flow</div>
+
+<!-- AWS cloud group -->
+<div class="grp" style="left:250px;top:90px;width:1320px;height:780px;border-color:#232F3E"><div class="glabel" style="background:#232F3E">AWS Cloud · Region eu-central-1</div></div>
+<!-- VPC -->
+<div class="grp" style="left:280px;top:140px;width:520px;height:560px;border-color:#8C4FFF"><div class="glabel" style="background:#8C4FFF">Default VPC · public subnet · SG: no inbound ports</div></div>
+
+<!-- external -->
+<div class="box" style="left:24px;top:200px;width:200px"><div class="hd"><span class="ic ext">TM</span><div class="t">Team (4 members)</div></div><div class="s">AWS Console + Session Manager in the browser · IAM users with MFA · no SSH keys</div></div>
+<div class="box" style="left:24px;top:420px;width:200px"><div class="hd"><span class="ic ext">GH</span><div class="t">GitHub repo</div></div><div class="s">functions, harness, Lambda, analysis, dashboard code</div></div>
+<div class="box" style="left:24px;top:770px;width:200px"><div class="hd"><span class="ic ext">WEB</span><div class="t">Viewers</div></div><div class="s">supervisor / audience open the live dashboard URL</div></div>
+
+<!-- EC2 nodes -->
+<div class="box" style="left:310px;top:190px;width:460px;height:200px"><div class="hd"><span class="ic comp">EC2</span><div><div class="t">Cloud node · EC2 t3.small (x86_64)</div><div class="s">2 vCPU · 2 GiB · Amazon Linux 2023 · gp3 20 GiB</div></div></div>
+<div class="s" style="margin-top:8px">bench.py launches a fresh sandbox per invocation:</div>
+<span class="mini mn">native</span><span class="mini mc">Docker slim (baseline)</span><span class="mini mc">Docker scratch</span><br>
+<span class="mini mw">Wasmtime JIT</span><span class="mini mw">Wasmtime AOT (proposed)</span><span class="mini mw">WasmEdge AOT</span>
+<div class="s" style="margin-top:8px">7 SeBS / FunctionBench functions · same Rust source</div></div>
+<div class="box" style="left:310px;top:445px;width:460px;height:200px"><div class="hd"><span class="ic comp">EC2</span><div><div class="t">Edge node · EC2 t4g.small (ARM64 Graviton2)</div><div class="s">2 vCPU · 2 GiB · Amazon Linux 2023 · simulates an ARM edge device</div></div></div>
+<div class="s" style="margin-top:8px">identical harness, same portable .wasm files:</div>
+<span class="mini mn">native</span><span class="mini mc">Docker slim (baseline)</span><span class="mini mc">Docker scratch</span><br>
+<span class="mini mw">Wasmtime JIT</span><span class="mini mw">Wasmtime AOT (proposed)</span><span class="mini mw">WasmEdge AOT</span>
+<div class="s" style="margin-top:8px">Docker images rebuilt for arm64 · .cwasm compiled per CPU</div></div>
+
+<!-- S3 data -->
+<div class="box" style="left:880px;top:190px;width:300px;height:200px"><div class="hd"><span class="ic stor">S3</span><div class="t">S3 · wvc-data-&lt;id&gt;</div></div>
+<div class="s" style="margin-top:6px;font-family:monospace;font-size:12.5px;line-height:1.7">dataset/inputs/ &nbsp;image, json, text<br>artifacts/&lt;node&gt;/ &nbsp;wasm, cwasm, bin<br>raw/&lt;node&gt;/*.csv &nbsp;benchmarks<br>processed/ &nbsp;summary.json, derived.csv</div>
+<div class="s" style="margin-top:4px">private · SSE-S3 encryption · Block Public Access ON</div></div>
+<!-- Lambda -->
+<div class="box" style="left:1250px;top:190px;width:290px;height:200px"><div class="hd"><span class="ic comp">λ</span><div class="t">AWS Lambda · wvc-processor</div></div>
+<div class="s" style="margin-top:6px">Python 3.12 · 256 MB · 60 s<br>trigger: S3 ObjectCreated raw/*.csv<br>clean → drop failures → split first-cold → 1.5×IQR outliers → median / p95 / 95 % CI → speed-ups, overheads, break-even</div></div>
+<!-- dashboard bucket -->
+<div class="box" style="left:1250px;top:470px;width:290px;height:150px"><div class="hd"><span class="ic stor">S3</span><div class="t">S3 · wvc-dash-&lt;id&gt;</div></div>
+<div class="s" style="margin-top:6px">Static website hosting<br>index.html + Chart.js + summary.json<br>public read (dashboard only)</div></div>
+<!-- CloudWatch -->
+<div class="box" style="left:880px;top:470px;width:300px;height:150px"><div class="hd"><span class="ic mgmt">CW</span><div class="t">Amazon CloudWatch</div></div>
+<div class="s" style="margin-top:6px">Lambda logs (WVC-PROCESSED lines)<br>EC2 CPU / network metrics<br>evidence screenshots for the appendix</div></div>
+<!-- bottom row: IAM, SSM, Budgets -->
+<div class="box" style="left:310px;top:740px;width:240px"><div class="hd"><span class="ic sec">IAM</span><div class="t">AWS IAM</div></div><div class="s">EC2 role: SSM core + S3 bucket only · Lambda role · team group</div></div>
+<div class="box" style="left:580px;top:740px;width:250px"><div class="hd"><span class="ic mgmt">SSM</span><div class="t">Systems Manager</div></div><div class="s">Session Manager shells · Run Command history</div></div>
+<div class="box" style="left:860px;top:740px;width:250px"><div class="hd"><span class="ic mgmt">$</span><div class="t">AWS Budgets</div></div><div class="s">zero-spend alert · Free plan, $0 billed</div></div>
+
+<svg width="1600" height="900" style="position:absolute;left:0;top:0;pointer-events:none">
+ <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker>
+ <marker id="o" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#FF9900"/></marker></defs>
+ <g stroke="#232F3E" stroke-width="2" fill="none" marker-end="url(#a)">
+  <path d="M226 250 H306"/>                      <!-- team -> ec2 (ssm) -->
+  <path d="M226 460 Q270 460 270 420 Q270 300 306 300"/><!-- github -> cloud node -->
+  <path d="M226 470 Q270 470 270 520 Q270 552 306 552"/><!-- github -> edge -->
+  <path d="M772 300 H876"/>                      <!-- cloud -> s3 -->
+  <path d="M772 552 Q830 552 830 380 H876"/>        <!-- edge -> s3 -->
+  <path d="M1182 300 H1246"/>                    <!-- s3 -> lambda -->
+  <path d="M1395 392 V466"/>                     <!-- lambda -> dash -->
+  <path d="M1250 360 Q1215 360 1215 340 H1184"/>    <!-- lambda -> processed (back) -->
+  <path d="M1300 392 Q1300 450 1184 520"/>          <!-- lambda -> cloudwatch -->
+  <path d="M1395 622 V715 H124 V764"/>             <!-- dash -> viewers -->
+ </g>
+</svg>
+<div class="lab" style="left:236px;top:226px"><span class="num">1</span>SSM session</div>
+<div class="lab" style="left:236px;top:500px"><span class="num">2</span>git clone</div>
+<div class="lab" style="left:784px;top:276px"><span class="num">3</span>raw CSV</div>
+<div class="lab" style="left:1186px;top:276px"><span class="num">4</span>event</div>
+<div class="lab" style="left:1400px;top:418px"><span class="num">5</span>summary.json</div>
+<div class="lab" style="left:1238px;top:436px">logs</div>
+<div class="lab" style="left:620px;top:704px"><span class="num">6</span>HTTPS (S3 website endpoint)</div>
+</div></body></html>

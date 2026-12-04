@@ -1,0 +1,12 @@
+# BASELINE container image: the "typical" way serverless functions are packaged
+# (Debian slim base + dynamically linked binary). Build once per function:
+#   docker build -f docker/Dockerfile.slim --build-arg FN=matmul -t wvc/matmul:slim .
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY functions/ .
+RUN cargo build --release
+
+FROM debian:bookworm-slim
+ARG FN
+COPY --from=build /src/target/release/${FN} /usr/local/bin/fn
+ENTRYPOINT ["/usr/local/bin/fn"]
