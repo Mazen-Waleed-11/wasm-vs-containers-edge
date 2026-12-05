@@ -60,8 +60,8 @@ gets byte-identical data, and the checksum proves every technology did the same 
 | `docker-scratch` | optimised container | same, `wvc/<fn>:scratch` |
 | `wasmtime-jit` | Wasm, compile at start | `wasmtime run -C cache=n --dir /data <fn>.wasm` |
 | `wasmtime-aot` | **proposed** | `wasmtime run --allow-precompiled --dir /data <fn>.cwasm` |
-| `wasmedge-aot` | Wasm, second runtime | `wasmedge --dir /data:/data wasmedge-aot/<fn>.wasm` |
-| `wasmedge-interp` | optional | `wasmedge --force-interpreter …` (max 5 reps — very slow) |
+| `wasmedge-aot` | Wasm, second runtime | `wasmedge --run-mode=aot --dir /data:/data wasmedge-aot/<fn>.wasm` (since 0.17 AOT needs `--run-mode=aot`) |
+| `wasmedge-interp` | optional | `wasmedge --run-mode=interpreter …` (max 5 reps — very slow) |
 
 ## Run it (on a node, via Session Manager)
 
