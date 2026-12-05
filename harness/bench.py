@@ -8,7 +8,7 @@ Every invocation = a brand-new sandbox (scale-from-zero, the worst case at the e
   docker-scratch  BASELINE+  static binary in scratch     (docker run --rm)
   wasmtime-jit    PROPOSED   Wasmtime, compiled at start-up (cache disabled)
   wasmtime-aot    PROPOSED   Wasmtime, ahead-of-time .cwasm
-  wasmedge-aot    PROPOSED   WasmEdge, ahead-of-time universal wasm
+  wasmedge-aot    PROPOSED   WasmEdge, ahead-of-time universal wasm (--run-mode=aot: required since WasmEdge 0.17)
   wasmedge-interp (optional) WasmEdge interpreter
 
 Experiments:
@@ -65,8 +65,8 @@ def cmd_for(mode, fn):
         "docker-scratch":  d + [f"wvc/{fn}:scratch"],
         "wasmtime-jit":    [WASMTIME, "run", "-C", "cache=n", "--dir", DATA, f"{ART}/wasm/{fn}.wasm"],
         "wasmtime-aot":    [WASMTIME, "run", "--allow-precompiled", "--dir", DATA, f"{ART}/cwasm/{fn}.cwasm"],
-        "wasmedge-aot":    [WASMEDGE, "--dir", f"{DATA}:{DATA}", f"{ART}/wasmedge-aot/{fn}.wasm"],
-        "wasmedge-interp": [WASMEDGE, "--force-interpreter", "--dir", f"{DATA}:{DATA}", f"{ART}/wasm/{fn}.wasm"],
+        "wasmedge-aot":    [WASMEDGE, "--run-mode=aot", "--dir", f"{DATA}:{DATA}", f"{ART}/wasmedge-aot/{fn}.wasm"],
+        "wasmedge-interp": [WASMEDGE, "--run-mode=interpreter", "--dir", f"{DATA}:{DATA}", f"{ART}/wasm/{fn}.wasm"],
     }[mode]
 
 
