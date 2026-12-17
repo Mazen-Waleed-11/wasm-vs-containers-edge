@@ -9,16 +9,18 @@ WasmEdge (proposed), on two AWS EC2 nodes — a constrained "edge" node (t3.smal
 and measure **cold start, memory, throughput, isolation overhead and artifact size**. Results flow
 EC2 → S3 → Lambda → a live dashboard, and a break-even model turns them into a decision guide.
 
-## Architecture (all inside the AWS Free plan, region eu-north-1 Stockholm)
+## Architecture (region eu-north-1 Stockholm) — diagram: `docs/architecture.drawio` / `docs/architecture_aws.png`
 
-```
- EC2 t3.small        (edge)  ─┐  bench.py ──CSV──►  S3  wvc-data-<id>/raw/   ──event──►  Lambda wvc-processor
- EC2 c7i-flex.large (cloud) ─┘   (Systems Manager                                         │ preprocess + aggregate
-                                  Session Manager,                                         ▼
-                                  no SSH)                 S3 wvc-data-<id>/processed/  +  S3 wvc-dash-<id> (static website)
-                                                                                          └► dashboard/index.html
- CloudWatch Logs (Lambda)  ·  IAM roles (no keys on machines)  ·  AWS Budgets zero-spend alert
-```
+* **Benchmark tier** (default VPC, eu-north-1b + 1c): EC2 `t3.small` (edge) and `c7i-flex.large` (cloud), Amazon Linux 2023,
+  20 GiB gp3 EBS, security group with **no inbound rules**, access through **Systems Manager Session Manager** (no SSH, no key pair).
+* **Results pipeline**: `bench.py` → S3 `raw/` → S3 event → **Lambda** `wvc-processor` → `processed/` + dashboard bucket
+  (S3 static website). Logs in CloudWatch.
+* **Main stack (CloudFormation `cloud/cfn/wvc-stack.yaml`)**: custom VPC 10.20.0.0/16 with public + private subnets in 2 AZs,
+  internet gateway, **S3 gateway endpoint** (no NAT); **Application Load Balancer** → **Auto Scaling group** (t3.micro, min 1 / max 4,
+  CPU target 50 %) serving the seven functions as Wasmtime-AOT sandboxes per request; **ECR + ECS/Fargate** running the
+  container baseline; least-privilege IAM roles; CloudWatch dashboard `WVC-Phase2`, 3 alarms, SNS e-mail.
+  Step-by-step deployment: **`docs/DEPLOY.md`**.
+* Cost control: AWS Budgets zero-spend alert; everything is covered by credits.
 
 ## Repository layout
 
@@ -34,6 +36,11 @@ EC2 → S3 → Lambda → a live dashboard, and a break-even model turns them in
 | `cloud/iam/` | IAM policies | Mazen |
 | `analysis/analyze.py` | Figures (AWS style), Table III, decision guide | Saif |
 | `dashboard/` | Live results page (S3 static website) | Mazen |
+| `cloud/cfn/wvc-stack.yaml` | CloudFormation main stack (VPC, ALB, Auto Scaling, ECR/ECS, IAM, CloudWatch) | Mazen |
+| `serving/wvc_server.py` | HTTP serving tier run by the Auto Scaling instances (fresh Wasmtime sandbox per request) | Mazen |
+| `scripts/stage-serving.sh`, `scripts/loadtest.py` | stage serving artifacts to S3 · load test that shows scaling | Mazen |
+| `docker/Dockerfile.fargate` | container baseline image for ECS/Fargate | Mazen |
+| `docs/` | architecture diagram (draw.io + PNG), `DEPLOY.md` | Mazen |
 
 ## The functions
 

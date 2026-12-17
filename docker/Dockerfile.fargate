@@ -1,0 +1,15 @@
+# BONUS (C1): the container BASELINE run as a serverless container on Amazon ECS / AWS Fargate.
+# Same Rust source and same Debian-slim runtime as Dockerfile.slim; one image holds all 7 functions + gen_inputs.
+#   docker build -f docker/Dockerfile.fargate -t wvc-functions:latest .
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY functions/ .
+RUN cargo build --release
+RUN mkdir /out && for f in float_operation matmul json_serdes dynamic_html thumbnailer compression pagerank gen_inputs; \
+    do cp target/release/$f /out/; done
+
+FROM debian:bookworm-slim
+COPY --from=build /out/ /opt/fns/
+COPY docker/fargate-entry.sh /entry.sh
+ENV REPS=5
+ENTRYPOINT ["/bin/bash", "/entry.sh"]
