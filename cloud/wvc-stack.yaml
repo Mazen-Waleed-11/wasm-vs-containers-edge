@@ -1,0 +1,632 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CS489 Team 11 - WebAssembly vs Containers at the Edge (WVC). Main stack: custom VPC (public + private subnets
+  in 2 AZs, internet gateway, S3 gateway endpoint), Application Load Balancer + Auto Scaling group serving
+  Wasmtime-AOT functions, ECR + ECS/Fargate container baseline, least-privilege IAM roles, CloudWatch dashboard,
+  alarms and SNS. Optional: re-creates the two benchmark nodes. Region eu-north-1.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: "Existing project resources"}
+        Parameters: [DataBucket, DashboardBucket, BenchmarkRoleName, ProcessorFunctionName, EdgeInstanceId, CloudInstanceId]
+      - Label: {default: "Network and serving tier"}
+        Parameters: [AzA, AzB, ServingInstanceType, LatestAmi]
+      - Label: {default: "Alerts and optional benchmark nodes"}
+        Parameters: [AlertEmail, DeployBenchmarkNodes, RepoUrl]
+
+Parameters:
+  DataBucket:
+    Type: String
+    Default: wvc-data-244737
+    Description: Private data bucket (dataset, artifacts, raw, processed, serving)
+  DashboardBucket:
+    Type: String
+    Default: wvc-dash-244737
+    Description: S3 static-website bucket of the live dashboard
+  BenchmarkRoleName:
+    Type: String
+    Default: wvc-ec2-role
+    Description: Existing IAM role of the two benchmark nodes (gets ECR push + Fargate run permissions)
+  ProcessorFunctionName:
+    Type: String
+    Default: wvc-processor
+  EdgeInstanceId:
+    Type: String
+    Default: i-019b526ef2d8a82da
+  CloudInstanceId:
+    Type: String
+    Default: i-00d2126f27025d2aa
+  AzA:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: eu-north-1b
+  AzB:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: eu-north-1c
+  ServingInstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small]
+    Description: Free-tier eligible, 2 vCPU burstable; enough for per-request Wasm sandboxes
+  LatestAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Latest Amazon Linux 2023 x86_64 AMI (resolved at deploy time)
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional e-mail for alarm notifications (confirm the SNS e-mail after deploy)
+  DeployBenchmarkNodes:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "true = also launch fresh edge + cloud benchmark nodes in this VPC (reproducibility); keep false normally"
+  RepoUrl:
+    Type: String
+    Default: https://github.com/Mazen-Waleed-11/wasm-vs-containers-edge.git
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  BenchNodes: !Equals [!Ref DeployBenchmarkNodes, "true"]
+
+Resources:
+  # ------------------------------------------------------------------ network
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: wvc-vpc}]
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{Key: Name, Value: wvc-igw}]
+  IgwAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway}
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AzA
+      CidrBlock: 10.20.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{Key: Name, Value: wvc-public-a}]
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AzB
+      CidrBlock: 10.20.2.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{Key: Name, Value: wvc-public-b}]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AzA
+      CidrBlock: 10.20.11.0/24
+      Tags: [{Key: Name, Value: wvc-private-a}]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AzB
+      CidrBlock: 10.20.12.0/24
+      Tags: [{Key: Name, Value: wvc-private-b}]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: wvc-public-rt}]
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRouteTable}
+  PublicAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRouteTable}
+
+  # private subnets: NO route to the internet (no NAT gateway = no cost, no outbound exposure);
+  # the only way out is the S3 gateway endpoint below.
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{Key: Name, Value: wvc-private-rt}]
+  PrivateAssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable}
+  PrivateAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable}
+
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      RouteTableIds: [!Ref PrivateRouteTable]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ProjectBucketOnly
+            Effect: Allow
+            Principal: "*"
+            Action: ["s3:GetObject", "s3:ListBucket"]
+            Resource:
+              - !Sub arn:aws:s3:::${DataBucket}
+              - !Sub arn:aws:s3:::${DataBucket}/*
+              - !Sub arn:aws:s3:::al2023-repos-${AWS::Region}-de612dc2/*
+
+  # ------------------------------------------------------------------ security groups
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: wvc-alb-sg
+      GroupDescription: "ALB: HTTP 80 from the internet; forwards only to port 8080 inside the VPC"
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: public HTTP}
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, CidrIp: 10.20.0.0/16, Description: to targets}
+      Tags: [{Key: Name, Value: wvc-alb-sg}]
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: wvc-app-sg
+      GroupDescription: "Serving instances: port 8080 ONLY from the ALB security group; no SSH"
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: from ALB only}
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: "HTTPS (only S3 is routable, via the gateway endpoint)"}
+      Tags: [{Key: Name, Value: wvc-app-sg}]
+  FargateSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: wvc-fargate-sg
+      GroupDescription: "Fargate benchmark task: no inbound at all; HTTPS out to pull from ECR and write logs"
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: ECR + CloudWatch Logs}
+      Tags: [{Key: Name, Value: wvc-fargate-sg}]
+
+  # ------------------------------------------------------------------ IAM (least privilege, roles only, no keys)
+  ServingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: wvc-serving-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      Policies:
+        - PolicyName: read-serving-artifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:aws:s3:::${DataBucket}/serving/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:aws:s3:::${DataBucket}
+                Condition: {StringLike: {"s3:prefix": ["serving/*", "serving/"]}}
+  ServingInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: wvc-serving-profile
+      Roles: [!Ref ServingRole]
+
+  ProcessorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: wvc-processor-role
+      Description: Dedicated least-privilege execution role for the wvc-processor Lambda
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: wvc-processor-s3
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:aws:s3:::${DataBucket}
+                Condition: {StringLike: {"s3:prefix": ["raw/*", "raw/"]}}
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:aws:s3:::${DataBucket}/raw/*
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub arn:aws:s3:::${DataBucket}/processed/*
+                  - !Sub arn:aws:s3:::${DashboardBucket}/summary.json
+
+  FargateExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: wvc-fargate-exec-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy]
+
+  # extra permissions for the EXISTING benchmark-node role: push the image, start the Fargate task, read its logs
+  BenchmarkNodeExtraPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: wvc-node-ecr-ecs
+      Roles: [!Ref BenchmarkRoleName]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Effect: Allow
+            Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart,
+                     ecr:CompleteLayerUpload, ecr:PutImage, ecr:BatchGetImage, ecr:DescribeImages]
+            Resource: !GetAtt EcrRepository.Arn
+          - Effect: Allow
+            Action: ecs:RunTask
+            Resource: !Sub arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/wvc-fargate-bench:*
+          - Effect: Allow
+            Action: [ecs:DescribeTasks]
+            Resource: "*"
+          - Effect: Allow
+            Action: iam:PassRole
+            Resource: !GetAtt FargateExecutionRole.Arn
+          - Effect: Allow
+            Action: [logs:GetLogEvents, logs:FilterLogEvents]
+            Resource: !GetAtt FargateLogGroup.Arn
+          - Effect: Allow
+            Action: autoscaling:DescribeAutoScalingGroups
+            Resource: "*"
+
+  # ------------------------------------------------------------------ serving tier: ALB + Auto Scaling group
+  ServingLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: wvc-serving-lt
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmi
+        InstanceType: !Ref ServingInstanceType
+        IamInstanceProfile: {Arn: !GetAtt ServingInstanceProfile.Arn}
+        SecurityGroupIds: [!Ref AppSecurityGroup]
+        Monitoring: {Enabled: true}
+        MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeSize: 8, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: wvc-serving}, {Key: Project, Value: WVC}]
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            # wvc-serving bootstrap: private subnet, no internet; everything comes from S3 via the gateway endpoint
+            exec > >(tee -a /var/log/wvc-serving.log) 2>&1
+            B=${DataBucket}; R=${AWS::Region}; ST=/opt/wvc/stage
+            mkdir -p $ST /opt/wvc/cwasm /data
+            until aws s3 cp s3://$B/serving/ $ST/ --recursive --region $R && [ -f $ST/wasmtime ]; do
+              echo "waiting for s3://$B/serving/ (run scripts/stage-serving.sh on the edge node)"; sleep 30
+            done
+            install -m 755 $ST/wasmtime /usr/local/bin/wasmtime
+            install -m 755 $ST/wvc_server.py /opt/wvc/wvc_server.py
+            cp $ST/inputs/* /data/ && chmod -R a+rX /data /opt/wvc
+            for w in $ST/wasm/*.wasm; do
+              f=$(basename $w .wasm)
+              HOME=/root /usr/local/bin/wasmtime compile $w -o /opt/wvc/cwasm/$f.cwasm   # AOT on this host's CPU
+            done
+            chmod a+r /opt/wvc/cwasm/*
+            cat > /etc/systemd/system/wvc-serving.service <<'UNIT'
+            [Unit]
+            Description=WVC serving tier (Wasmtime AOT functions over HTTP)
+            After=network-online.target
+            [Service]
+            ExecStart=/usr/bin/python3 /opt/wvc/wvc_server.py
+            User=nobody
+            Environment=HOME=/tmp
+            Restart=always
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            systemctl daemon-reload && systemctl enable --now wvc-serving
+            echo "WVC-SERVING-READY $(date -Is)"
+
+  ServingTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: wvc-serving-tg
+      VpcId: !Ref Vpc
+      Protocol: HTTP
+      Port: 8080
+      TargetType: instance
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - {Key: deregistration_delay.timeout_seconds, Value: "15"}
+
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: wvc-alb
+      Scheme: internet-facing
+      Type: application
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref AlbSecurityGroup]
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref ServingTargetGroup}]
+
+  ServingAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: [PrivateAssocA, PrivateAssocB, S3GatewayEndpoint]
+    Properties:
+      AutoScalingGroupName: wvc-serving-asg
+      VPCZoneIdentifier: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref ServingLaunchTemplate
+        Version: !GetAtt ServingLaunchTemplate.LatestVersionNumber
+      MinSize: "1"
+      MaxSize: "4"
+      DesiredCapacity: "1"
+      DefaultInstanceWarmup: 120
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 300
+      TargetGroupARNs: [!Ref ServingTargetGroup]
+      MetricsCollection:
+        - Granularity: 1Minute
+      Tags:
+        - {Key: Project, Value: WVC, PropagateAtLaunch: true}
+
+  CpuTargetTracking:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref ServingAutoScalingGroup
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification: {PredefinedMetricType: ASGAverageCPUUtilization}
+        TargetValue: 50
+
+  # ------------------------------------------------------------------ containers: ECR + ECS/Fargate (bonus C1)
+  EcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: wvc-functions
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 3 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":3},"action":{"type":"expire"}}]}'
+  EcsCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: wvc-cluster
+  FargateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /wvc/fargate
+      RetentionInDays: 14
+  FargateTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: wvc-fargate-bench
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "512"
+      Memory: "1024"
+      RuntimePlatform: {OperatingSystemFamily: LINUX, CpuArchitecture: X86_64}
+      ExecutionRoleArn: !GetAtt FargateExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: bench
+          Image: !Sub ${EcrRepository.RepositoryUri}:latest
+          Essential: true
+          Environment: [{Name: REPS, Value: "5"}]
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref FargateLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: bench
+
+  # ------------------------------------------------------------------ monitoring: SNS + alarms + dashboard
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: wvc-alarms
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties: {TopicArn: !Ref AlarmTopic, Protocol: email, Endpoint: !Ref AlertEmail}
+
+  ServingHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: wvc-serving-high-cpu
+      AlarmDescription: Serving tier average CPU above 70% for 2 minutes (scale-out pressure)
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions: [{Name: AutoScalingGroupName, Value: !Ref ServingAutoScalingGroup}]
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+      OKActions: [!Ref AlarmTopic]
+  UnhealthyTargetsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: wvc-no-healthy-targets
+      AlarmDescription: No healthy instance behind the load balancer
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions:
+        - {Name: TargetGroup, Value: !GetAtt ServingTargetGroup.TargetGroupFullName}
+        - {Name: LoadBalancer, Value: !GetAtt LoadBalancer.LoadBalancerFullName}
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlarmTopic]
+  ProcessorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: wvc-processor-errors
+      AlarmDescription: The results-processing Lambda failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref ProcessorFunctionName}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  WvcDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: WVC-Phase2
+      DashboardBody: !Sub
+        - |
+          {"widgets":[
+           {"type":"text","x":0,"y":0,"width":24,"height":2,"properties":{"markdown":"# WVC - WebAssembly vs Containers at the Edge (CS489 Team 11)\nServing tier: ALB **${AlbName}** -> Auto Scaling group **${AsgName}** (Wasmtime AOT, 2 AZs) | Pipeline: EC2 -> S3 -> Lambda **${ProcessorFunctionName}** -> dashboard | Containers: ECS/Fargate **wvc-cluster**"}},
+           {"type":"metric","x":0,"y":2,"width":8,"height":6,"properties":{"title":"Serving CPU % (target 50)","region":"${AWS::Region}","view":"timeSeries","stat":"Average","period":60,
+             "metrics":[["AWS/EC2","CPUUtilization","AutoScalingGroupName","${AsgName}"]],
+             "annotations":{"horizontal":[{"label":"scale-out target","value":50},{"label":"alarm","value":70}]}}},
+           {"type":"metric","x":8,"y":2,"width":8,"height":6,"properties":{"title":"Instances in service vs desired","region":"${AWS::Region}","view":"timeSeries","stat":"Maximum","period":60,
+             "metrics":[["AWS/AutoScaling","GroupInServiceInstances","AutoScalingGroupName","${AsgName}"],["AWS/AutoScaling","GroupDesiredCapacity","AutoScalingGroupName","${AsgName}"]]}},
+           {"type":"alarm","x":16,"y":2,"width":8,"height":6,"properties":{"title":"Alarms","alarms":["${CpuAlarmArn}","${HostsAlarmArn}","${LambdaAlarmArn}"]}},
+           {"type":"metric","x":0,"y":8,"width":8,"height":6,"properties":{"title":"ALB requests / min","region":"${AWS::Region}","view":"timeSeries","stat":"Sum","period":60,
+             "metrics":[["AWS/ApplicationELB","RequestCount","LoadBalancer","${AlbFull}"]]}},
+           {"type":"metric","x":8,"y":8,"width":8,"height":6,"properties":{"title":"ALB target response time (s)","region":"${AWS::Region}","view":"timeSeries","period":60,
+             "metrics":[["AWS/ApplicationELB","TargetResponseTime","LoadBalancer","${AlbFull}",{"stat":"p50"}],["...",{"stat":"p95"}]]}},
+           {"type":"metric","x":16,"y":8,"width":8,"height":6,"properties":{"title":"Healthy targets","region":"${AWS::Region}","view":"timeSeries","stat":"Minimum","period":60,
+             "metrics":[["AWS/ApplicationELB","HealthyHostCount","TargetGroup","${TgFull}","LoadBalancer","${AlbFull}"]]}},
+           {"type":"metric","x":0,"y":14,"width":8,"height":6,"properties":{"title":"Lambda wvc-processor","region":"${AWS::Region}","view":"timeSeries","stat":"Sum","period":300,
+             "metrics":[["AWS/Lambda","Invocations","FunctionName","${ProcessorFunctionName}"],["AWS/Lambda","Errors","FunctionName","${ProcessorFunctionName}"]]}},
+           {"type":"metric","x":8,"y":14,"width":8,"height":6,"properties":{"title":"Benchmark nodes CPU %","region":"${AWS::Region}","view":"timeSeries","stat":"Average","period":300,
+             "metrics":[["AWS/EC2","CPUUtilization","InstanceId","${EdgeInstanceId}",{"label":"edge t3.small"}],["AWS/EC2","CPUUtilization","InstanceId","${CloudInstanceId}",{"label":"cloud c7i-flex.large"}]]}},
+           {"type":"log","x":16,"y":14,"width":8,"height":6,"properties":{"title":"Lambda processing log (WVC-PROCESSED)","region":"${AWS::Region}","view":"table",
+             "query":"SOURCE '/aws/lambda/${ProcessorFunctionName}' | fields @timestamp, @message | filter @message like /WVC-PROCESSED/ | sort @timestamp desc | limit 10"}},
+           {"type":"log","x":0,"y":20,"width":24,"height":6,"properties":{"title":"Fargate container baseline (WVC-FARGATE)","region":"${AWS::Region}","view":"table",
+             "query":"SOURCE '/wvc/fargate' | fields @timestamp, @message | filter @message like /WVC-FARGATE/ | sort @timestamp desc | limit 40"}}
+          ]}
+        - AsgName: !Ref ServingAutoScalingGroup
+          AlbName: !GetAtt LoadBalancer.LoadBalancerName
+          AlbFull: !GetAtt LoadBalancer.LoadBalancerFullName
+          TgFull: !GetAtt ServingTargetGroup.TargetGroupFullName
+          CpuAlarmArn: !GetAtt ServingHighCpuAlarm.Arn
+          HostsAlarmArn: !GetAtt UnhealthyTargetsAlarm.Arn
+          LambdaAlarmArn: !GetAtt ProcessorErrorsAlarm.Arn
+
+  # ------------------------------------------------------------------ OPTIONAL: fresh benchmark nodes (reproducibility)
+  BenchNodeRole:
+    Type: AWS::IAM::Role
+    Condition: BenchNodes
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+      Policies:
+        - PolicyName: wvc-s3-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:ListBucket]
+                Resource: [!Sub "arn:aws:s3:::${DataBucket}", !Sub "arn:aws:s3:::${DataBucket}/*"]
+  BenchNodeProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: BenchNodes
+    Properties: {Roles: [!Ref BenchNodeRole]}
+  BenchSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: BenchNodes
+    Properties:
+      GroupDescription: "Benchmark nodes: no inbound (Session Manager only)"
+      VpcId: !Ref Vpc
+  EdgeNode:
+    Type: AWS::EC2::Instance
+    Condition: BenchNodes
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: t3.small
+      CreditSpecification: {CPUCredits: unlimited}
+      SubnetId: !Ref PublicSubnetB
+      SecurityGroupIds: [!Ref BenchSecurityGroup]
+      IamInstanceProfile: !Ref BenchNodeProfile
+      BlockDeviceMappings: [{DeviceName: /dev/xvda, Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true}}]
+      Tags: [{Key: Name, Value: wvc-edge-x86-cfn}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf install -y git && git clone ${RepoUrl} /opt/wvc
+          sed -i -e 's|^WVC_NODE=.*|WVC_NODE="edge-x86-t3.small"|' -e 's|^WVC_BUCKET=.*|WVC_BUCKET="${DataBucket}"|' \
+                 -e 's|^REPO_URL=.*|REPO_URL="${RepoUrl}"|' /opt/wvc/scripts/bootstrap-ec2.sh
+          rm -rf /opt/wvc.tmp && mv /opt/wvc /opt/wvc.tmp && bash /opt/wvc.tmp/scripts/bootstrap-ec2.sh
+  CloudNode:
+    Type: AWS::EC2::Instance
+    Condition: BenchNodes
+    Properties:
+      ImageId: !Ref LatestAmi
+      InstanceType: c7i-flex.large
+      SubnetId: !Ref PublicSubnetA
+      SecurityGroupIds: [!Ref BenchSecurityGroup]
+      IamInstanceProfile: !Ref BenchNodeProfile
+      BlockDeviceMappings: [{DeviceName: /dev/xvda, Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true}}]
+      Tags: [{Key: Name, Value: wvc-cloud-x86-cfn}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf install -y git && git clone ${RepoUrl} /opt/wvc
+          sed -i -e 's|^WVC_NODE=.*|WVC_NODE="cloud-x86-c7i-flex.large"|' -e 's|^WVC_BUCKET=.*|WVC_BUCKET="${DataBucket}"|' \
+                 -e 's|^REPO_URL=.*|REPO_URL="${RepoUrl}"|' /opt/wvc/scripts/bootstrap-ec2.sh
+          rm -rf /opt/wvc.tmp && mv /opt/wvc /opt/wvc.tmp && bash /opt/wvc.tmp/scripts/bootstrap-ec2.sh
+
+Outputs:
+  ServingUrl:
+    Description: Open in a browser - the page shows which instance and AZ answered
+    Value: !Sub http://${LoadBalancer.DNSName}
+  AutoScalingGroup:
+    Value: !Ref ServingAutoScalingGroup
+  LoadTestCommand:
+    Description: Run on the edge node (Session Manager, as root)
+    Value: !Sub python3 /opt/wvc/scripts/loadtest.py --url http://${LoadBalancer.DNSName} --fn matmul --concurrency 24 --minutes 12 --asg ${ServingAutoScalingGroup} --upload
+  EcrRepositoryUri:
+    Value: !GetAtt EcrRepository.RepositoryUri
+  RunFargateTaskCommand:
+    Description: Run on the edge node after pushing the image
+    Value: !Sub aws ecs run-task --region ${AWS::Region} --cluster ${EcsCluster} --launch-type FARGATE --task-definition wvc-fargate-bench --network-configuration "awsvpcConfiguration={subnets=[${PublicSubnetA}],securityGroups=[${FargateSecurityGroup}],assignPublicIp=ENABLED}"
+  ProcessorRoleArn:
+    Description: Switch the wvc-processor Lambda to this dedicated least-privilege role
+    Value: !GetAtt ProcessorRole.Arn
+  CloudWatchDashboard:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=WVC-Phase2
+  VpcId:
+    Value: !Ref Vpc
